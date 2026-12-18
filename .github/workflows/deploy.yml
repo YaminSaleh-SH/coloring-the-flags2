@@ -1,0 +1,59 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project
+        run: |
+          ZIP=$(ls *.zip | head -n 1)
+          mkdir -p app
+          unzip -q -o "$ZIP" -d app
+          PKG=$(find app -name package.json -not -path "*/node_modules/*" | head -n 1)
+          echo "PROJECT_DIR=$(dirname "$PKG")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: bun install || npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+        run: npx vite build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ env.PROJECT_DIR }}/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
